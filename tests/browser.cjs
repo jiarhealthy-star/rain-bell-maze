@@ -41,8 +41,91 @@ async function state(p,oil,steps,key,lit){
   if(key!==undefined)eq(await text(p,'#key-status'),key?'已取得':'未取得','铜钥');
   if(lit!==undefined)eq(await text(p,'#lit'),lit,'灯火');
 }
+// 实际走到归舟亭前一格，不在游戏中计算路径或泄露答案。
+async function enter(p,route){
+  await walk(p,route.slice(0,-1));
+  const fuel=Number(await text(p,'#oil'));
+  eq(await text(p,'#hint-text'),fuel===1?'最后一滴，正好入亭。':'归舟亭就在身旁，再走一步。','入亭前正确提示');
+  eq(await text(p,'#objective'),'灯火已齐，归舟亭已开。','目标同步');
+  await walk(p,route.slice(-1));
+  eq(await p.locator('dialog[open].success').count(),1,'最后一步胜利');
+}
+async function checkGuide(p,phase){
+  const before=await p.locator('#player').getAttribute('transform');
+  await via(p,'#guide');
+  const expected=phase==='A'?['青门开','紫门闭']:['青门闭','紫门开'];
+  eq(await p.locator('.gate-legend small').innerText(),'当前');
+  eq(await p.locator('.gate-legend span').allTextContents(),expected,'玩法与门态文字一致');
+  const refs=await p.locator('.gate-legend use').evaluateAll(ns=>ns.map(n=>n.getAttribute('href')));
+  eq(refs,['A','B'].map(side=>'#gate-'+side+(phase===side?'-open':'-closed')),'玩法与图中门形一致');
+  await p.keyboard.press('ArrowLeft');
+  await p.keyboard.press('Escape');
+  eq(await p.locator('#player').getAttribute('transform'),before,'读图例不误走');
+}
+// 本组直接读取纸面操作单，不调用游戏逻辑或寻路函数选择通关路线。
+async function freeOrderAndTies(b){
+  const entries=fs.readFileSync(path.join(root,'acceptance.md'),'utf8').split(/\r?\n/)
+    .filter(x=>/^\| (瓦灯里|回潮桥|月照阁)，/.test(x)&&/[ULDR]{20,}/.test(x))
+    .map(x=>x.match(/[ULDR]{20,}/)[0]);
+  eq(entries.map(x=>x.length),[31,35,44,68,64],'操作单 E 的五条路线');
+  const routes=[entries[1],entries[2],entries[3]];
+  for(const order of ['123','132','213','231','312','321']){
+    const p=await page(b,568,320,true);
+    const cleared=new Set();
+    try{
+      for(const id of order){
+        const i=Number(id)-1;
+        await chapter(p,i);
+        await state(p,levels[i].oil,0);
+        await walk(p,routes[i]);
+        cleared.add(i);
+        eq(await text(p,'#dialog-title'),cleared.size===3?'三巷灯明':'灯火归舟','顺序 '+order+' 第 '+cleared.size+' 次过关');
+        eq(await text(p,'#result-used'),String([35,48,68][i]),'单关耗油');
+        eq(await p.locator('#levels .medal use').count(),cleared.size,'导航通关数');
+        const badges=await p.locator('.result-map li').evaluateAll(items=>items.map(el=>el.classList.contains('is-clear')));
+        eq(badges,levels.map((l,j)=>cleared.has(j)),'结算通关标记');
+        eq(await text(p,'dialog [data-action="next"]'),i===2?'回到第一巷':'前往下一巷','保留按编号的跳转');
+        eq(await p.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.scrollHeight<=d.clientHeight+1),true,'横屏自动聚焦时不遮挡标题');
+        await via(p,'dialog [data-action="next"]');
+        eq(await text(p,'#title'),levels[(i+1)%levels.length].name,'返回或进入下一巷');
+      }
+      await p.reload();
+      eq(await p.locator('#levels .medal use').count(),3,'刷新三巷纪录');
+      await state(p,37,0);
+      if(order==='321'){
+        await walk(p,'RL'.repeat(18)+'R');
+        eq(await text(p,'#dialog-title'),'灯油耗尽','曾经全通也要正常结算失败');
+        eq(await p.locator('#levels .medal use').count(),3);
+        await p.keyboard.press('r');
+        await walk(p,entries[0]);
+        eq(await text(p,'#dialog-title'),'三巷灯明','重游不丢失完成状态');
+        eq((await text(p,'#best')).includes('最省 35 油'),true,'重游不覆盖更省纪录');
+      }
+    }finally{await p.context().close()}
+  }
+  say('PASS 123 132 213 231 312 321 六种选关顺序，前两巷单关结算，最后一巷均显示三巷灯明。刷新、重游、失败、横屏标题和跳转均符合操作单 E');
+  for(const firstLong of [true,false]){
+    const p=await page(b,320,568,true);
+    try{
+      const pair=['RL'+routes[0],entries[0]];
+      if(!firstLong)pair.reverse();
+      for(const [i,route] of pair.entries()){
+        await walk(p,route);
+        if(i)eq(await text(p,'.result-note'),firstLong?'耗油相同，比原纪录少走 6 步。':'耗油相同，比原纪录多走 6 步。','同耗油比较');
+        eq(await text(p,'#result-used'),'37');
+        eq(await text(p,'#result-steps'),String(route.length));
+        eq(await p.locator('dialog').evaluate(d=>d.scrollHeight<=d.clientHeight+1),true,'窄屏单关结算');
+        await p.keyboard.press('r');
+      }
+      await p.reload();
+      eq(await text(p,'#best'),'最省 37 油 · 31 步','同耗油留较短路线');
+    }finally{await p.context().close()}
+  }
+  say('PASS 同耗油 37 的 31 步、37 步两路按两种次序完成，刷新均保留 31 步');
+}
+
 async function run(){
-  const b=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--disable-component-update','--no-first-run']});
+  const b=await chromium.launch({channel:'msedge',headless:true,chromiumSandbox:true,args:['--disable-background-networking','--disable-component-update','--no-first-run']});
   say('UTC '+new Date().toISOString());
   say('Node '+process.version+' | Playwright '+require('playwright/package.json').version+' | Edge '+b.version());
   say('本地 file:// · 浏览器上下文 offline:true · DPR 1 · 独立会话');
@@ -60,6 +143,7 @@ async function run(){
     eq(await p.locator('.undo').isDisabled(),true);
     await via(p,'#guide');
     eq((await text(p,'dialog')).includes('每次踏入铃格'),true);
+    eq(await text(p,'.gate-legend small'),'后两巷初始');
     await p.keyboard.press('d');
     await p.keyboard.press('Escape');
     await state(p,37,0);
@@ -82,7 +166,9 @@ async function run(){
     await p.keyboard.press('z');
     await state(p,28,3,false,'0 / 2');
     await via(p,'.restart');
-    await walk(p,'RRRRDDR');
+    await walk(p,'RRRRDD');
+    eq((await text(p,'#hint-text')).includes('铜门还锁着'),true,'离开起点后不重复初始方向');
+    await walk(p,'R');
     await state(p,31,6,false,'0 / 2');
     eq((await text(p,'#message')).includes('铜门紧锁'),true);
     await walk(p,'LLRRRRUURR');
@@ -97,6 +183,7 @@ async function run(){
     await p.keyboard.press('r');
     await walk(p,'RRRRDDDDRRDDRRRRUURRUUUUL');
     eq((await text(p,'#message')).includes('先取铜钥'),true,'绕开铜门也无法无钥入亭');
+    eq((await text(p,'#message')).includes('还差 2 簇灯火'),true,'提前入亭要同时说明缺钥匙与缺灯火');
     say('PASS 按键和按钮、玩法暂停、雨景开关、碰墙、过水、铜门、入亭拦截、钥匙与灯火撤销、灯火不重复计入');
     await p.keyboard.press('r');
     await walk(p,'RL'.repeat(18)+'R');
@@ -113,16 +200,21 @@ async function run(){
     say('PASS 往返耗尽、结算撤销、仅剩 1 点踏入水洼耗尽、重来恢复初始状态');
     const fast=solve(levels[0].rows,false);
     const best=levels.map(l=>solve(l.rows,true));
-    await walk(p,fast.path);
+    await enter(p,fast.path);
+    eq(await text(p,'.record-tag'),'初次通关');
+    eq(await p.locator('#dialog').getAttribute('data-arrival'),'instant','减少动态效果无等待');
     eq(await text(p,'#dialog-title'),'灯火归舟');
     await state(p,0,31,true,'2 / 2');
     await shoot(p,'exact-win');
     await p.keyboard.press('z');
     await state(p,1,30,true,'2 / 2');
     await walk(p,fast.path.at(-1));
+    eq(await text(p,'.result-note'),'耗油和步数均与最佳纪录相同。','撤回入亭不抹掉纪录');
     eq(await text(p,'#dialog-title'),'灯火归舟');
     await p.keyboard.press('r');
-    await walk(p,best[0].path);
+    await enter(p,best[0].path);
+    eq(await text(p,'.result-note'),'比原纪录多走 4 步，省下 2 点油。');
+    eq(await text(p,'.record-tag'),'本巷新纪录');
     await state(p,2,35,true,'2 / 2');
     eq(await text(p,'#result-used'),'35');
     eq((await text(p,'#best')).includes('最省 35 油'),true);
@@ -136,11 +228,13 @@ async function run(){
     await p.keyboard.press('r');
     await walk(p,best[1].path.slice(0,10));
     await state(p,44,10,false,'1 / 2');
+    await checkGuide(p,'B');
     eq(await text(p,'#phase'),'紫门开');
     eq(await p.locator('#actors use[href="#gate-B-open"]').count(),2);
     eq(await p.locator('#actors use[href="#gate-A-closed"]').count(),1);
     await p.keyboard.press('z');
     eq(await text(p,'#phase'),'青门开');
+    await checkGuide(p,'A');
     eq(await p.locator('#actors use[href="#gate-B-closed"]').count(),2);
     eq(await p.locator('#actors use[href="#gate-A-open"]').count(),1);
     await walk(p,'UD');
@@ -152,7 +246,7 @@ async function run(){
     await walk(p,best[1].path.slice(10,14));
     eq(await text(p,'#phase'),'紫门开');
     await shoot(p,'tide');
-    await walk(p,best[1].path.slice(14));
+    await enter(p,best[1].path.slice(14));
     await state(p,6,44,true,'2 / 2');
     eq(await text(p,'#result-used'),'48');
     await via(p,'dialog [data-action="next"]');
@@ -160,13 +254,16 @@ async function run(){
     await state(p,74,0,false,'0 / 3');
     await walk(p,best[2].path.slice(0,35));
     await shoot(p,'moon');
-    await walk(p,best[2].path.slice(35));
+    await enter(p,best[2].path.slice(35));
     eq(await text(p,'#dialog-title'),'三巷灯明');
     await state(p,6,68,true,'3 / 3');
     eq(await text(p,'#result-used'),'68');
     await shoot(p,'all-clear');
     await p.keyboard.press('r');
-    await walk(p,solve(levels[2].rows,false).path);
+    await enter(p,solve(levels[2].rows,false).path);
+    eq(await text(p,'.result-note'),'比原纪录少走 4 步，多耗 2 点油。');
+    eq(await text(p,'.record-tag'),'保留原纪录');
+    say('PASS 五条路线临近归舟亭的提示、进亭资格、初次通关与重游、最佳纪录差值、潮铃切换及撤销后玩法图例');
     await state(p,4,64,true,'3 / 3');
     eq(await text(p,'#result-used'),'70');
     eq((await text(p,'#best')).includes('最省 68 油'),true,'更短但更费油的路线不会覆盖最省纪录');
@@ -196,7 +293,7 @@ async function run(){
     eq(await text(m,'#dialog-title'),'灯火归舟');
     await state(m,2,35,true,'2 / 2');
     await shoot(m,'phone-win');
-    say('PASS 390×844 实际触摸相邻格、远格、连续滑动只走一格、撤销、重来、屏幕十字键 35 次通关');
+    say('PASS 390×844 浏览器仿真触摸相邻格、远格、连续滑动只走一格、撤销、重来、屏幕十字键 35 次通关');
     const compact=await page(b,320,568,true);
     await chapter(compact,1);
     eq(await compact.locator('.controls').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight),true,'320×568 十字键完整可见');
@@ -234,11 +331,12 @@ async function run(){
     eq(await text(p,'#dialog-title'),'灯油耗尽');
     await p.keyboard.press('r');
     await walk(p,solve(altered[0].rows).path);
-    eq(await text(p,'#dialog-title'),'灯火归舟');
+    eq(await text(p,'#dialog-title'),'三巷灯明','新地图补齐最后一巷时应显示全通');
     await state(p,0,31,true,'2 / 2');
     eq(await text(p,'#result-used'),'31');
     await shoot(p,'changed-input');
     say('PASS 隔离替换本地输入并刷新，第一巷预算 31、三格水变干；旧路线耗尽，改走 31 步余 0 胜；只废止已改地图的旧纪录');
+    await freeOrderAndTies(b);
     eq(errors,[],'页面异常');
     eq(remote,[],'非本地请求');
     say('PASS '+tests+' assertions · 页面异常 0 · 非 file 页面请求 0');

@@ -1,16 +1,31 @@
-独立 BFS | U 上 R 右 D 下 L 左 | 路径中每个字母对应一次移动
-最短步数相同时取耗油较低者，最低油耗相同时取步数较少者。
+独立 BFS | U 上 R 右 D 下 L 左 | 每个字母对应一次有效移动
+两种最短均先比步数再比耗油。最低耗油先比耗油再比步数。理论最短和最低耗油不设预算。
 瓦灯里 | 预算 37 | 灯火 2
-最短 31 步 / 37 油 / 余 0 | DDRRDDLLDDDDUUUURRUURRRRUURRRRR
-最省 35 步 / 35 油 / 余 2 | RRRRDDLLDDLLDDDDUUUURRUURRRRUURRRRR
+理论最短 31 步 / 37 油 / 余 0 | DDRRDDLLDDDDUUUURRUURRRRUURRRRR
+预算内最短 31 步 / 37 油 / 余 0 | DDRRDDLLDDDDUUUURRUURRRRUURRRRR
+最低耗油 35 步 / 35 油 / 余 2 | RRRRDDLLDDLLDDDDUUUURRUURRRRUURRRRR
 回潮桥 | 预算 54 | 灯火 2
-最短 44 步 / 48 油 / 余 6 | DDDDRRRRUULLUUUULLUURRRRRRDDDDRRRRUULLUURRRR
-最省 44 步 / 48 油 / 余 6 | DDDDRRRRUULLUUUULLUURRRRRRDDDDRRRRUULLUURRRR
-分别禁行 H、A、B，三次均无解。
+理论最短 44 步 / 48 油 / 余 6 | DDDDRRRRUULLUUUULLUURRRRRRDDDDRRRRUULLUURRRR
+预算内最短 44 步 / 48 油 / 余 6 | DDDDRRRRUULLUUUULLUURRRRRRDDDDRRRRUULLUURRRR
+最低耗油 44 步 / 48 油 / 余 6 | DDDDRRRRUULLUUUULLUURRRRRRDDDDRRRRUULLUURRRR
 月照阁 | 预算 74 | 灯火 3
-最短 64 步 / 70 油 / 余 4 | DDDDRRDDDDLLUURRUULLUUUURRDDRRUURRLLDDDDDDRRDDRRRRUUUURRDDUUUUUU
-最省 68 步 / 68 油 / 余 6 | DDDDRRDDDDLLUURRUULLUUUURRDDRRUURRLLDDRRDDRRDDRRDDLLRRUUUURRDDUUUUUU
-分别禁行 H、A、B，三次均无解。
-第一巷禁行铜门后最低耗油 47，超过 37。原地图预算降为 34 时低于理论最小耗油 35。
-第一巷前三格水洼改干路且预算改 31，最省 31 步耗 31，原省油路线 35 步超额。
-PASS 三图最短和最省、六次禁行、铜门绕路、低预算与变更输入
+理论最短 64 步 / 70 油 / 余 4 | DDDDRRDDDDLLUURRUULLUUUURRDDRRUURRLLDDDDDDRRDDRRRRUUUURRDDUUUUUU
+预算内最短 64 步 / 70 油 / 余 4 | DDDDRRDDDDLLUURRUULLUUUURRDDRRUURRLLDDDDDDRRDDRRRRUUUURRDDUUUUUU
+最低耗油 68 步 / 68 油 / 余 6 | DDDDRRDDDDLLUURRUULLUUUURRDDRRUURRLLDDRRDDRRDDRRDDLLRRUUUURRDDUUUUUU
+回潮桥 | 禁行 H | 不限油也不可达
+回潮桥 | 禁行 A | 不限油也不可达
+回潮桥 | 禁行 B | 不限油也不可达
+月照阁 | 禁行 H | 不限油也不可达
+月照阁 | 禁行 A | 不限油也不可达
+月照阁 | 禁行 B | 不限油也不可达
+瓦灯里 | 禁行 D | 最低耗油 47，超出预算 37 | RRRRDDLLDDLLDDDDRRRRRRRRRRRRUUUUUULLUULLRRR
+瓦灯里 | 预算 34 | 最低耗油 35，超预算
+瓦灯里 | 预算 35 | 预算内最短 35 步 / 35 油 / 余 0 | RRRRDDLLDDLLDDDDUUUURRUURRRRUURRRRR
+瓦灯里 | 预算 36 | 预算内最短 35 步 / 35 油 / 余 1 | RRRRDDLLDDLLDDDDUUUURRUURRRRUURRRRR
+瓦灯里 | 预算 37 | 预算内最短 31 步 / 37 油 / 余 0 | DDRRDDLLDDDDUUUURRUURRRRUURRRRR
+第一巷前三格积水改干路 | 预算 31 | 31 步 / 31 油 / 余 0 | DDRRDDLLDDDDUUUURRUURRRRUURRRRR
+同一改图预算 30 无法通关。
+开放边缘与左右镜像 | 均不能跨行，理论最短 31 步耗 37，预算 35 下最短 35 步耗 35
+双水路反例 | 预算 13 | 理论最短 7 步耗 15，预算内最短 9 步耗 13，最低耗油 11 步耗 11
+PASS 三目标复算、禁行反例、预算边界、恰好入亭、改图及开放边缘
+PASS 操作单 E 的 5 条路线、6 个目标与剩余量逐步核准，等价走法可接受。错误目标、撞墙、闭门、油尽、提前停止及入亭后多走均拒绝

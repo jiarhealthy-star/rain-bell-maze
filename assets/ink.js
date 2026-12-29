@@ -146,7 +146,8 @@ $('#ink').innerHTML='<defs>'+marks+player+light+key+bell+lamp+pavilion+water+gat
 function paper(width,height,ratio,seed){
  const canvas=document.createElement('canvas');
  canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
- const c=canvas.getContext('2d'),r=dice(seed);
+ // 瓦面、河岸每一像素都有底色，透明合成只留给其上的角色与灯光。
+ const c=canvas.getContext('2d',{alpha:false}),r=dice(seed);
  c.scale(canvas.width/width,canvas.height/height);
  c.lineCap='round';c.lineJoin='round';
  const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
@@ -177,19 +178,25 @@ function paper(width,height,ratio,seed){
  function local(x,y,fn,scale=1,ang=0){
    c.save();c.translate(x,y);c.rotate(ang);c.scale(scale,Math.abs(scale));fn();c.restore();
  }
+ // 小块纹理平铺，避免将整张瓦巷和河岸从显存读回再编码成图片。
  function grain(amount){
-   const noise=dice(seed+303),im=c.getImageData(0,0,canvas.width,canvas.height),d=im.data;
+   const noise=dice(seed+303),tile=document.createElement('canvas');
+   tile.width=223;tile.height=199;
+   const ctx=tile.getContext('2d'),im=ctx.createImageData(tile.width,tile.height),d=im.data;
    for(let i=0;i<d.length;i+=4){
-     const a=noise(amount)-amount*.49;d[i]+=a;d[i+1]+=a;d[i+2]+=a;
-   }c.putImageData(im,0,0);
+     const a=noise(2)-1;
+     d[i]=d[i+1]=d[i+2]=a>0?255:0;d[i+3]=Math.abs(a)*amount;
+   }
+   ctx.putImageData(im,0,0);c.save();c.resetTransform();
+   c.fillStyle=c.createPattern(tile,'repeat');c.fillRect(0,0,canvas.width,canvas.height);
+   c.restore();
  }
  return {canvas,c,r,rect,fade,shape,poly,line,ellipse,shine,local,grain};
 }
 
 /* 城中行路。先铺湿石板，再按地图相邻关系铺瓦和木构。墙的暗部与路面的亮部独立控制。 */
-function atlas(rows){
+function atlas(rows,act){
  const W=rows[0].length*N,H=rows.length*N;
- const act=rows.some(l=>l.includes('H'))?(rows.some(l=>l.split('L').length>2)||rows.join('').split('L').length===4?2:1):0;
  const p=paper(W,H,1.5,61031+act*109);
  const {canvas,c,r,rect:b,fade,shape,poly,line:l,ellipse:e,shine,local,grain}=p;
  const wall=(x,y)=>rows[y]?.[x]==='#';
@@ -197,7 +204,7 @@ function atlas(rows){
  const int=n=>Math.floor(r(n));
  const plum=act===0?['#883544','#b44447','#e96e53','#ffad72']:act===1?['#64516b','#95597e','#c38298','#f2afbd']:['#995677','#d58091','#ffbcc0','#ffe0bd'];
  const leaf=act===0?['#0c2c38','#124346','#286454','#649260']:act===1?['#112a40','#234461','#286570','#4c9682']:['#10253c','#274065','#4d5e83','#5d9a97'];
- const wet=[['#749fa7','#507d91','#8fbab5'],['#82aabc','#5a809e','#93bfce'],['#92a3b7','#606e96','#b3c3dd']][act];
+ const wet=[['#84a2a5','#547486','#a7b8a8'],['#68aaba','#376d90','#97cfd0'],['#a19bc7','#625d8e','#cec6e2']][act];
  b(0,0,W,H,'#0c2130');
  function slab(x,y){
    const ar=1+r(3),a=1+r(3);
@@ -275,10 +282,10 @@ function atlas(rows){
    b(0,0,len,72,'#152637');
    b(0,front,len,72-front,fade(0,front,0,72,'#0b1526','#462831','#1e1b2b'));
    if(vertical){b(0,0,len,8,'#1f3141');b(0,64,len,8,'#162336')}
-   const sky=act===2?'#657294':'#527680',high=act===2?'#929fc9':'#84abb2';
+   const sky=['#58777d','#367887','#796c96'][act],high=['#9baea5','#84cede','#b4a7d6'][act];
    const m=Math.max(4,Math.round(len/8.2)),w=len/m;
    for(let i=0;i<m;i++){
-     const x=i*w,h=tilt(x),h2=tilt(x+w),col=r()<.26?'#27465b':'#22334c';
+     const x=i*w,h=tilt(x),h2=tilt(x+w),col=r()<.26?['#324455','#174360','#3c335d'][act]:['#243348','#122e47','#2b2349'][act];
      const rear=mid-h;
      poly([x,top-h,x+w,top-h2,x+w,mid-h2+1,x,rear+1],fade(0,top-h,0,rear,sky,col,'#102137'));
      poly([x,mid-h,x+w,mid-h2,x+w,front-h2,x,front-h],fade(0,mid-h,0,front-h,'#09182a',col,'#315168',col));
@@ -379,7 +386,7 @@ function atlas(rows){
    }
  });
  for(const [x,y] of lamps){
-   shine(x,y+6,59,'#ff7c1769',1,true);
+   shine(x,y+6,59,act===0?'#ff8d228f':'#ff7c1756',1,true);
    l(x,y-8,x,y+7,'#773425',2.4);
    e(x,y+6,8,10,'#72272b');
    e(x,y+5,7,9,fade(x-7,y,x+7,y,'#e34519','#ff9936','#ffde61','#ec4427'));
@@ -388,8 +395,98 @@ function atlas(rows){
    l(x,y+13,x,y+21,'#e74c21',2.2);
    shine(x,y+7,34,'#ff881991',1,true);
  }
+ // 屋檐装饰只进入墙格，随机序列独立，避免改动摇动原来的石板和路口。
+ const trim=dice(922+act);
+ function redLamp(x,y,q){
+   shine(x,y+4,56*q,'#ff812280',1.18,true);
+   local(x,y,()=>{
+     l(0,-19,0,-11,'#63362b',2);
+     e(0,3,10,12,'#562337');
+     e(0,2,9,11,fade(-9,0,9,0,'#b92b20','#ff621e','#ffde75','#ff641e','#ca3322'));
+     e(0,1,5.5,10,null,0,'#9f39275c',1.2);
+     for(const d of [-1,1]){
+       b(-5,d*11+1,10,3,'#6b2c23');l(-5,d*10+2,5,d*10+2,'#ffe0a2',1.25);
+       l(-7,2+d*5,7,2+d*5,'#ad312661',1);
+     }
+     l(0,14,0,21,'#ff622d',2);e(0,15,1.5,2,'#ffeb8d');
+     shine(0,1,18,'#ffae4085',1.24,true);
+   },q);
+ }
+ if(act===0){
+   // 蜿蜒的灯绳挂在第一排瓦面上，抬高灯绳给门前留出视线。
+   for(const [start,end] of [[.35,4.6],[4.6,10.55],[10.55,14.65]]){
+     const a=start*N,z=end*N,mid=(a+z)/2;
+     const d='M'+a+' 6Q'+mid+' 49 '+z+' 6';
+     shape(d,null,'#251c28',3);shape(d,null,'#e1a457',1);
+     const total=Math.floor((end-start)*.92);
+     for(let i=0;i<total;i++){
+       const t=(i+.5)/total;
+       redLamp(a+t*(z-a),20+86*t*(1-t),.76+trim(.26));
+     }
+   }
+   for(const x of [77,226,490,766,954])shine(x,78,104,'#f4943a41',.88,true);
+   for(const [x,y] of lamps){
+     for(let j=1;j<22;j++){
+       const w=2+trim(10),X=x+trim(18)-8;
+       l(X-w,y+17+j*1.75,X+w,y+17+j*1.75,'#ffbf6040',.65+trim(1.3));
+     }
+   }
+ }else if(act===1){
+   // 靛青色瓦当和海浪纹石栏。水纹集中在地图边缘，和方格水洼分开。
+   for(const y of [12,H-46]){
+     b(4,y+3,W-8,33,fade(0,y,0,y+34,'#081e34a0','#123e4fb8','#0d233e7a'));
+     for(let j=0;j<2;j++){
+       const radius=17;
+       for(let x=j*radius;x<=W+radius;x+=radius*2){
+         for(let k=0;k<3;k++){
+           const r1=radius-k*4.5,v=y+21+12*j;
+           shape('M'+(x-r1)+' '+v+' a'+r1+' '+r1+' 0 0 1 '+(r1*2)+' 0',null,k?'#6ebab47b':'#a7e0cead',k?1:1.5);
+         }
+       }
+     }
+     l(0,y-1,W,y-1,'#b9e8ceaa',1.5);l(0,y+35,W,y+35,'#a1d4d192',1.5);
+     for(let x=54;x<W;x+=108){
+       b(x-3,y-4,6,42,fade(x-3,0,x+3,0,'#16343c','#96ccbe','#27425a'));
+       e(x,y-2,5,4,'#254e5d',0,'#a4d8d5',1.5);
+     }
+   }
+   tiles((x,y,t,X,Y)=>{
+     if(t!=='~')return;
+     shine(X+32,Y+30,55,'#2aaec364',.79,true);
+     for(let j=0;j<9;j++){
+       const u=X+trim(44)+7,v=Y+trim(51)+9;
+       l(u,v,u+trim(10)+1,v-.6,'#c6fff894',.72);
+     }
+   });
+ }else{
+   // 月照阁的垂藤有三层花瓣，枝条在屋脊内止住，避免误看成道具。
+   function lilac(x,y,width,ht,density){
+     local(x,y,()=>{
+       for(let i=0;i<density;i++){
+         const u=trim(width)-width*.5, v=trim(10);
+         const length=ht*(.32+.68*Math.max(.03,1-Math.abs(2*u/width)))*(.65+trim(.46));
+         const bend=trim(10)-5;
+         l(u,v,u+bend,v+length,'#54546c',1.4);
+         for(let j=0;j<length;j+=3.4){
+           const f=j/length,dr=u+bend*f,ox=(j%6.8<3.4?-1:1)*(3-f*2.6),oy=v+j;
+           const tone=f<.22?'#655699':f<.55?'#9677bf':f<.83?'#c69ade':'#f1cdfc';
+           e(dr+ox,oy,3.7-2.2*f,5.2-2.6*f,'#311f54a3',ox*.31);
+           e(dr+ox,oy-1.2,2.98-1.8*f,4.7-2.2*f,tone,ox*.31);
+           if(trim(1)<.28)e(dr+ox+1,oy-.5,1,1.4,'#ffdbff');
+         }
+         e(u-3,v,7,2.5,'#445d75',-.65);e(u+4,v-2,7,3.5,'#639095',.87);
+       }
+     });
+   }
+   for(const x of [75,288,516,810,W-95])lilac(x,0,145,56,16);
+   for(const x of [102,420,W-119])lilac(x,H-57,180,47,16);
+   tiles((x,y,t,X,Y)=>{
+     if(t==='#'&&y>0&&y<10&&x>0&&x<14&&trim(1)<.13)lilac(X+36,Y+4,53,35,6);
+   });
+   shine(W*.72,58,335,'#c4bcf837',.76,true);
+ }
  // 对角天光与局部反射在建筑上叠色，不把已收集道具的光影烘焙在地图内。
- b(0,0,W,H,fade(0,H,W,0,'#11223a35','#1534590c','#a3faed18'));
+ b(0,0,W,H,fade(0,H,W,0,['#12263839','#0a407342','#2b12434a'][act],'#1534590c',['#ffde911a','#a3faed21','#e4d6fe32'][act]));
  for(let j=0;j<13;j++){
    const x=r(W*1.65);
    const bright=c.createLinearGradient(x,0,x+60,35);
@@ -399,31 +496,41 @@ function atlas(rows){
  const vignette=c.createRadialGradient(W*.48,H*.44,H*.27,W*.49,H*.46,W*.64);
  vignette.addColorStop(0,'#0d2d4700');vignette.addColorStop(.73,'#0920430c');vignette.addColorStop(1,'#0607198f');
  b(0,0,W,H,vignette);grain(9);
- return canvas.toDataURL();
+ return canvas;
 }
 
+// 请求一次异步快照，让浏览器在空闲期提交延迟的绘制命令。快照用完立即释放。
+function prime(canvas){
+  if(typeof createImageBitmap!=='function')return;
+  createImageBitmap(canvas).then(image=>image.close?.(),()=>{});
+}
 const atlasCache=new Map();
-const stage=$('#valley');
+const stage=$('#valley'),street=$('#streets');
 let former='';
-function drawBase(rows){
+function ground(rows,i){
+  const key=i+'|'+rows.join('|');
+  if(!atlasCache.has(key)){
+    const sheet=atlas(rows,i);
+    sheet.dataset.map=String(i);
+    atlasCache.set(key,sheet);prime(sheet);
+  }
+  return atlasCache.get(key);
+}
+function drawBase(rows,act){
   former='';
-  const W=rows[0].length*N,H=rows.length*N,key=rows.join('|');
-  if(!atlasCache.has(key))atlasCache.set(key,atlas(rows));
+  const W=rows[0].length*N,H=rows.length*N;
   stage.setAttribute('viewBox','0 0 '+W+' '+H);
-  $('#streets').innerHTML='<image width="'+W+'" height="'+H+'" href="'+atlasCache.get(key)+'"/>';
+  const ready=ground(rows,act);
+  if(ready!==street.firstChild)street.replaceChildren(ready);
+  repaintRiver();
 }
 function glow(fill,r){return '<circle fill="url(#'+fill+')" r="'+r+'"/>'}
-function paint(rows,s,history){
-  const path=history.slice(-12).concat(s).map(m=>(m.x*N+36)+','+(m.y*N+36)).join(' ');
-  $('#footprints').innerHTML='<polyline points="'+path+'" stroke="#563a3780" stroke-width="9" stroke-linecap="round" fill="none"/>'+
-   '<polyline points="'+path+'" stroke="#ffea8b" stroke-dasharray="1 17" stroke-linecap="round" stroke-width="6" fill="none"/>';
+function things(rows,s,trace=false){
   const done=s.key&&s.lights===s.total;
-  const state=[s.key,s.phase,s.taken.join(',')].join('/');
-  if(former!==state){
   let items='';
   rows.forEach((row,y)=>[...row].forEach((tile,x)=>{
     let body='';
-    const item=(id,halo,r)=>glow(halo,r)+'<g class="float" style="animation-delay:-'+((x+3*y)%7*.27)+'s">'+use(id)+'</g>';
+    const item=(id,halo,r)=>trace?use(id):glow(halo,r)+'<g class="float" style="animation-delay:-'+((x+3*y)%7*.27)+'s">'+use(id)+'</g>';
     if(tile==='K'&&!s.key)body=item('brass-key','pearl',43);
     if(tile==='L'&&!s.taken.includes(y*row.length+x))body=item('light','ember',58);
     if(tile==='E')body=glow(done?'pearl':'ember',done?80:36)+use('pavilion');
@@ -431,8 +538,124 @@ function paint(rows,s,history){
     if('DAB'.includes(tile))body=use('gate-'+tile+((tile==='D'?s.key:tile===s.phase)?'-open':'-closed'));
     if(body)items+=group(x*N+36,y*N+36,body);
   }));
-  $('#actors').innerHTML=items;
-  former=state;
+  return items;
+}
+// 只在离开积水后的短距离留下淡青鞋印。依据有效历史重画，撤销也会消失。
+function wetPrints(rows,history){
+  let marks='';
+  const start=Math.max(1,history.length-5);
+  for(let n=start;n<history.length;n++){
+    const p=history[n],last=history[n-1],before=history[n-2];
+    if(rows[p.y][p.x]==='~')continue;
+    const fresh=rows[last.y][last.x]==='~';
+    if(!fresh&&(!before||rows[before.y][before.x]!=='~'))continue;
+    const angle={R:90,U:0,L:270,D:180}[p.heading];
+    const shoe='<path fill="#11576c" stroke="#a4ebee" stroke-width="1.4" d="M-4 1Q-6-9 0-9Q6-9 4 1ZM-4 4H4L3 8H-3Z"/>';
+    marks+=group(p.x*N+36,p.y*N+36,'<g opacity="'+(fresh?.88:.55)+'">'+group(-9,4,shoe)+group(9,-5,shoe)+'</g>','rotate('+angle+')');
+  }
+  $('#wet-prints').innerHTML=marks;
+}
+// 回看使用同一张街面和相应时刻的门与物件。只画已发生的移动，绝不延伸到当前步之后。
+function retrace(panel,rows,log,index){
+  const s=log[index].point,loop=log[index].loop;
+  const center=p=>(p.x*N+36)+','+(p.y*N+36);
+  const seen=log.slice(0,index+1);
+  const segment=from=>seen.slice(from).map(e=>center(e.point)).join(' ');
+  const route=index?'<polyline points="'+segment(0)+'" stroke="#221d25" stroke-opacity=".8" stroke-width="16"/>'+
+    '<polyline points="'+segment(0)+'" stroke="#ffdb75" stroke-width="8"/>':'';
+  const highlight=loop?'<polyline points="'+segment(loop.from)+'" stroke="#783a2b" stroke-width="18"/>'+
+    '<polyline points="'+segment(loop.from)+'" stroke="#ffaf81" stroke-width="9" stroke-dasharray="13 13"/>':'';
+  const wet=new Set(seen.filter(e=>rows[e.point.y][e.point.x]==='~').map(e=>center(e.point)));
+  const rings=Array.from(wet,c=>'<g transform="translate('+c+')"><circle r="16" stroke="#134558" stroke-width="10"/><circle r="16" stroke="#92faff" stroke-width="5"/></g>').join('');
+  const start=log[0].point;
+  const beacon=group(start.x*N+36,start.y*N+36,'<circle r="12" fill="#122d38" stroke="#fff3ae" stroke-width="6"/>');
+  const pin=group(s.x*N+36,s.y*N+36,'<circle r="34" fill="#3b231bdd" stroke="#ffde76" stroke-width="4"/>'+use('courier'),s.face<0?'scale(-1 1)':'');
+  panel.innerHTML='<rect width="100%" height="100%" fill="#041d3340"/>'+things(rows,s,true)+
+    '<g stroke-linejoin="round" stroke-linecap="round" fill="none">'+route+highlight+rings+'</g>'+beacon+pin;
+}
+// 拾取时，光点从角色掌心沿弧线飞向对应物件栏。数字当步更新，动画不参与计分。
+// 灯册只收录玩家已经走完的两项个人纪录。按无向边比较，以免把反向重合看作分岔。
+// 画静态线路时只画路标，动态门扇留给真正的逐步回看。
+function comparePaths(container,l,act,runs,selection){
+  const {rows}=l,w=rows[0].length;
+  const canvas=container.querySelector('canvas'),svg=container.querySelector('svg');
+  if(!canvas.width||!canvas.dataset.painted){
+    const sheet=ground(rows,act);
+    canvas.width=sheet.width;canvas.height=sheet.height;
+    canvas.getContext('2d').drawImage(sheet,0,0);
+    canvas.dataset.painted='1';
+  }
+  const at=p=>p.y*w+p.x;
+  const dot=p=>(p.x*N+36)+' '+(p.y*N+36);
+  const edges=new Map(),wet=new Map();
+  runs.forEach(({points},j)=>{
+    if(selection>=0&&selection!==j)return;
+    points.slice(1).forEach((p,i)=>{
+      const prev=points[i],a=at(prev),b=at(p),id=Math.min(a,b)+'/'+Math.max(a,b);
+      const edge=edges.get(id)||{path:'M'+dot(prev)+'L'+dot(p),mask:0};
+      edge.mask|=1<<j;edges.set(id,edge);
+      if(rows[p.y][p.x]==='~')wet.set(b,p);
+    });
+  });
+  const path=(mask,stroke,width,dash='')=>{
+    const d=[...edges.values()].filter(e=>e.mask&mask).map(e=>e.path).join('');
+    return d?'<path d="'+d+'" stroke="'+stroke+'" stroke-width="'+width+'" '+dash+'/>':'';
+  };
+  const start=runs[0].points[0];
+  const base=path(3,'#092231',21);
+  const gold=path(1,'#ffdc83',12);
+  const dash='stroke-dasharray="13 22" stroke-dashoffset="-4"';
+  const mint=path(2,'#0c4555',13,dash)+path(2,'#8dffea',9,dash);
+  const rings=[...wet.values()].map(p=>group(p.x*N+36,p.y*N+36,
+    '<circle r="17" stroke="#0b3759" stroke-width="10"/><circle r="17" stroke="#a6ebff" stroke-width="5"/>')).join('');
+  let marks=group(start.x*N+36,start.y*N+36,'<circle r="20" stroke="#fff2bc" stroke-width="5" fill="#0b2d3f"/><circle r="7" fill="#fff0b3"/>');
+  for(const [y,row] of rows.entries())[...row].forEach((tile,x)=>{
+    const id=({L:'light',K:'brass-key',H:'tide-bell',E:'pavilion'})[tile];
+    if(id)marks+=group(x*N+36,y*N+36,'<circle r="29" fill="#072034c7"/>'+use(id),tile==='E'?'scale(1)':'scale(.8)');
+  });
+  svg.innerHTML='<rect width="100%" height="100%" fill="#051f3895"/><g fill="none" stroke-linecap="round" stroke-linejoin="round">'+
+    base+gold+mint+rings+'</g>'+marks;
+}
+function clearCarry(){
+  const host=$('#sparks');
+  host.getAnimations?.({subtree:true}).forEach(a=>a.cancel());
+  host.replaceChildren();
+}
+function carry(rows,s,target){
+  const host=$('#sparks'),item=$(target+' svg');
+  if(!item||!host.animate||document.hidden)return;
+  const box=stage.getBoundingClientRect(),aim=item.getBoundingClientRect();
+  const x=box.x+box.width*(s.x+.5)/rows[0].length,y=box.y+box.height*(s.y+.46)/rows.length;
+  const dx=aim.left+aim.width/2-x,dy=aim.top+aim.height/2-y;
+  const hook=Math.min(88,Math.hypot(dx,dy)*.21)*(dx>0?-1:1);
+  const samples=Array.from({length:15},(_,j)=>{
+    const t=j/14,u=t*(2-t);
+    return {transform:'translate3d('+(x+dx*u+4*u*(1-u)*hook)+'px,'+(y+dy*u-28*u*(1-u))+'px,0) scale('+(1-.66*t)+')',
+      opacity:Math.min(1,6*t,9*(1-t))};
+  });
+  for(let i=0;i<3;i++){
+    const n=document.createElement('i');
+    host.append(n);
+    const a=n.animate(samples,{duration:444,delay:88+i*36,fill:'both',easing:'ease-in-out'});
+    a.onfinish=()=>n.remove();
+  }
+  const arrival=document.createElement('b');
+  arrival.style.left=aim.left+aim.width/2+'px';arrival.style.top=aim.top+aim.height/2+'px';
+  host.append(arrival);
+  const flash=arrival.animate([{opacity:0,scale:'.35'},{opacity:1,offset:.29},{opacity:0,scale:'1.4'}],{delay:429,duration:280,fill:'both'});
+  flash.onfinish=()=>arrival.remove();
+}
+window.addEventListener('resize',clearCarry,{passive:true});
+function paint(rows,s,history){
+  wetPrints(rows,history);
+  const path=history.slice(-12).concat(s).map(m=>(m.x*N+36)+','+(m.y*N+36)).join(' ');
+  $('#footprints').innerHTML='<polyline points="'+path+'" stroke="#563a3780" stroke-width="9" stroke-linecap="round" fill="none"/>'+
+   '<polyline points="'+path+'" stroke="#ffea8b" stroke-dasharray="1 17" stroke-linecap="round" stroke-width="6" fill="none"/>';
+  const done=s.key&&s.lights===s.total;
+  const state=[s.key,s.phase,s.taken.join(',')].join('/');
+  if(former!==state){
+    $('#actors').innerHTML=things(rows,s);
+    former=state;
   }
   $('#player').setAttribute('transform','translate('+(s.x*N+36)+' '+(s.y*N+36)+')');
   const puppet='<g class="shoe-shadow">'+shadow+'</g><g class="breathe"><g class="runner">'+outfit+'</g></g>';
@@ -440,24 +663,105 @@ function paint(rows,s,history){
   stage.setAttribute('aria-label','第 '+(s.y+1)+' 行，第 '+(s.x+1)+' 列。已集齐 '+s.lights+' / '+s.total+' 簇灯火。'+(s.key?'已有铜钥。':'还没有铜钥。'));
 }
 // 单次动作反馈，声音始终关闭。机关和物件的判定全部由 play.js 负责。
+// 每次动作的图层都可以独立丢弃。门色、物件和纪录始终由游戏状态确定。
+function clearEffects(){
+  clearCarry();
+  for(const node of [$('#echoes'),$('#movement')]){
+    node.getAnimations?.({subtree:true}).forEach(a=>a.cancel());
+    node.replaceChildren();
+  }
+}
+function atTile(layer,x,y,markup){
+  const panel=document.createElementNS('http://www.w3.org/2000/svg','g');
+  panel.setAttribute('transform','translate('+(x*N+36)+' '+(y*N+36)+')');
+  panel.innerHTML=markup;$(layer).append(panel);
+  return panel;
+}
+function pulse(node,frames,duration,delay=0){
+  if(!node.animate){node.remove();return}
+  const a=node.animate(frames,{duration,delay,easing:'cubic-bezier(.18,.65,.32,1)',fill:'both'});
+  a.onfinish=()=>node.remove();
+}
+function gateEcho(rows,s,source,ornament){
+  if(source==='H'&&ornament){
+    // 铃光由脚下展开，各门下一帧即对应真实开合状态。
+    const halo=atTile('#echoes',s.x,s.y,'<g><circle fill="none" r="45" stroke="'+(s.phase==='A'?'#9dffe5':'#efc6ff')+'" stroke-opacity=".68" vector-effect="non-scaling-stroke" stroke-width="1.5"/><circle fill="none" r="41" stroke="#fff6c8" stroke-dasharray="3 5" stroke-opacity=".55" vector-effect="non-scaling-stroke"/></g>');
+    pulse(halo.firstElementChild,[{opacity:0,transform:'scale(.18)'},{opacity:.94,offset:.19},{opacity:0,transform:'scale(4.4)'}],550,75);
+  }
+  rows.forEach((row,y)=>[...row].forEach((t,x)=>{
+    if(!(source==='K'?t==='D':t==='A'||t==='B'))return;
+    const opening=t==='D'||t===s.phase;
+    const col=t==='A'?'#86ffdc':t==='B'?'#ebb6ff':'#ffd673';
+    const ink=t==='A'?'#176456':t==='B'?'#532e76':'#803c20';
+    const frame=atTile('#echoes',x,y,
+       '<g class="edge"><rect x="-31" y="-30" width="62" height="60" rx="8" stroke="'+col+'" fill="none" stroke-width="3"/></g>'+
+       (opening?[-1,1].map(d=>'<g transform="scale('+d+' 1)"><g class="leaf"><path d="M0-20H20V20H0Z" fill="'+ink+'" stroke="'+col+'" stroke-width="2"/><path d="M6-17V17M13-17V17M0 0L9-8M0 0L9 8" fill="none" stroke="'+col+'" opacity=".64" stroke-width="2"/></g></g>').join(''):''));
+    for(const leaf of frame.querySelectorAll('.leaf')){
+      pulse(leaf,[{transform:'translateX(0) scaleX(1)'},{transform:'translateX(21px) scaleX(.06)',opacity:.4}],210);
+    }
+    pulse(frame.querySelector('.edge'),[{opacity:.9,transform:'scale(.8)'},{opacity:.65,offset:.38},{opacity:0,transform:'scale(1.2)'}],ornament?425:235);
+    if(ornament&&opening){
+      const glint=atTile('#echoes',x,y,'<g>'+glow(t==='D'?'pearl':'shine',32)+'</g>');
+      pulse(glint.firstElementChild,[{opacity:0},{opacity:.66,offset:.34},{opacity:0}],305,65);
+    }
+  }));
+}
+function homecoming(x,y,ornament){
+  // 人物踏入亭中，两盏檐灯先后点亮，照回路面。
+  // 只在迈步抵达之后将人物收入亭中。保持人物的逻辑坐标不变。
+  const courier=$('#player .breathe')?.parentNode;
+  if(courier?.animate){
+    // 独立内层承接缩放，保留朝向及披巾、手灯的移动支点。
+    const gate=document.createElementNS('http://www.w3.org/2000/svg','g');
+    courier.before(gate);gate.appendChild(courier);
+    gate.animate([{transform:'translateY(0) scale(1)',opacity:1},
+      {transform:'translateY(-4px) scale(.68)',opacity:.83,offset:.6},
+      {transform:'translateY(-6px) scale(.45)',opacity:0}],
+      {duration:180,delay:158,fill:'forwards',easing:'ease-in'});
+  }
+  const shine=atTile('#echoes',x,y,'<g>'+glow('pearl',75)+glow('ember',54)+'</g>');
+  pulse(shine.firstElementChild,[{opacity:0,transform:'scale(.4)'},{opacity:1,offset:.39},{opacity:.1,transform:'scale(1.38)'}],480,105);
+  for(const side of [-1,1]){
+    const lamp=atTile('#movement',x,y,'<g transform="translate('+(side*35)+' -6)"><g>'+glow('ember',24)+'<g transform="scale(.6)">'+use('lamp')+'</g></g></g>');
+    pulse(lamp.firstElementChild.firstElementChild,[
+      {opacity:0,transform:'translateY(10px) scale(.52)'},
+      {opacity:1,transform:'translateY(-8px) scale(1)',offset:.45},
+      {opacity:0,transform:'translateY(-34px) scale(.82)'}],470,side===1?150:100);
+  }
+  if(!ornament)return;
+  const points=rep(12,i=>{
+    const a=i*Math.PI/6;
+    return use('glint',Math.round(53*Math.cos(a)),Math.round(39*Math.sin(a)));
+  });
+  const stars=atTile('#movement',x,y,'<g>'+points+'</g>');
+  pulse(stars.firstElementChild,[{opacity:0,transform:'scale(.4)'},{opacity:1,offset:.3},{opacity:0,transform:'translateY(-10px) scale(1.4)'}],430,152);
+}
+function contactWave(x,y,active){
+  for(const delay of [0,90]){
+    const wave=atTile('#echoes',x,y,'<g transform="translate(0 21)"><g><ellipse rx="29" ry="9" fill="none" stroke="'+(active?'#b6fff1':'#a9eeff')+'" stroke-width="2.5"/></g></g>');
+    pulse(wave.firstElementChild.firstElementChild,[{opacity:.92,transform:'scale(.36)'},{opacity:0,transform:'scale(1.36)'}],330,105+delay);
+  }
+}
 function spark(x,y,tile){
   const node=$('#movement');
   const water=tile==='~';
+  if(water||tile==='H')contactWave(x,y,tile==='H');
   const hue=water?'#a8fffa':tile==='H'?'#a7ffdf':'#ffe788';
+  const lifted=tile==='L'||tile==='K';
   const out=rep(8,i=>{
     const a=i*Math.PI*.25;
     const u=Math.round(39*Math.cos(a)),v=Math.round((water?14:35)*Math.sin(a))+ (water?21:0);
     return '<path d="M'+u+' '+v+'l2.7 3 -2.7 3 -2.7 -3z" fill="'+hue+'"/>';
   });
-  node.innerHTML=group(x*N+36,y*N+36,out);
+  node.innerHTML=group(x*N+36,y*N+36,out+(lifted?use('glint',0,-21):''));
   const pos='translate('+(x*N+36)+'px,'+(y*N+36)+'px)';
   const transform=(k,dy)=>pos+' scale('+k+') translate('+(-(x*N+36))+'px,'+(-(y*N+36)+dy)+'px)';
-  const effect=node.animate([{transform:transform(.65,0),opacity:0},{transform:transform(.98,0),opacity:1,offset:.29},{transform:transform(1.32,water?0:-6),opacity:0}],{duration:360,easing:'ease-out'});
+  const effect=node.animate([{transform:transform(.48,0),opacity:0},{transform:transform(.92,0),opacity:1,offset:.34},{transform:transform(1.22,lifted?-19:water?0:-6),opacity:0}],{delay:85,duration:350,easing:'ease-out',fill:'backwards'});
   effect.onfinish=()=>{if(node.getAnimations().length===0)node.replaceChildren()};
 }
 // 移动只在成功走出一格时播放一次。地影贴地，斗篷、靴子和提灯有各自的支点。
 // 改动环境开关不会中断已经开始的一步，规则也不依赖动画完成事件。
-function stride(dx,dy,s,step,wet){
+function stride(dx,dy,s,step,wet,turning=false){
   const actor=$('#player');
   if(!actor.animate)return;
   const duration=wet?196:174;
@@ -476,7 +780,8 @@ function stride(dx,dy,s,step,wet){
   };
   const base='translate(0px,0px) rotate(0deg)';
   const pose=(x,y,rot)=>'translate('+x+'px,'+y+'px) rotate('+rot+'deg)';
-  arc('.runner',[base,pose(-.6,1.3,-lean*.4),pose(dx?1.5:side*1.6,-lift,lean),pose(.7,1.2,-lean*.44),base]);
+  // 水平转身时，斗篷先侧收再舒展。手灯与鞋底的摆动不受开关影响。
+  arc('.runner',[turning?base+' scaleX(.78)':base,pose(-.6,1.3,-lean*.4)+(turning?' scaleX(.68)':''),pose(dx?1.5:side*1.6,-lift,lean),pose(.7,1.2,-lean*.44),base]);
   // 两脚轮换领步。前后行走时收窄横向摆幅，抬脚幅度加大。
   for(const [selector,sign,heel] of [['.boot-a',side,'-7px 17px'],['.boot-b',-side,'8px 17px']]){
     const reach=dx?sign*4.8:sign*1.9;
@@ -487,39 +792,144 @@ function stride(dx,dy,s,step,wet){
   arc('.hand-lamp',[base,pose(0,0,6),pose(0,0,dx?15:side*10),pose(0,0,-11),base],'22px 11px');
   arc('.shoe-shadow',['scale(1)','scale(1.03)','scale(.7)','scale(1.07)','scale(1)'],'0 25px');
 }
-window.ink={drawBase,paint,spark,stride};
+// 灯册内的三张剪影由同一组图元与固定种子绘制，绝不读取或写入关卡。
+function etching(i,lit,festival=false){
+  const r=dice(4137+23*i),list=(n,f)=>Array.from({length:n},(_,j)=>f(j)).join('');
+  const [high,low,haze,stone,ink,roof,lamp]=[
+    ['#0c2341','#bd7250','#ffcf8c','#554052','#191e37','#273952','#ffc06b'],
+    ['#061e37','#2b7988','#bdeedf','#245264','#0a2334','#1c4656','#ffe0a0'],
+    ['#141834','#796096','#ffdbde','#4d4269','#191930','#383358','#fed295']
+  ][i];
+  const mx=[436,474,220][i],my=[63,58,76][i],mr=[31,34,49][i];
+  const glint=lit?'#ffe6a2':'#a2b5b6',hot=lit?'#ffab45':'#5f797f';
+  const g=(x,y,s,content)=>`<g transform="translate(${x} ${y}) scale(${s})">${content}</g>`;
+  const halo=(x,y,r,o)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="url(#leaf-flare)" opacity="${o}"/>`;
+  const bead=(x,y,s)=>g(x,y,s,`
+    ${halo(0,0,48,lit?.92:.15)}
+    <path d="M0 8v13" stroke="${hot}" stroke-width="2"/><path d="M-1 15h2l1 12h-4Z" fill="#cc5a29"/>
+    <ellipse rx="12" ry="11" fill="url(#leaf-silk)" stroke="#753628"/>
+    <ellipse rx="6" ry="11" stroke="#93341c" fill="none" opacity=".66"/>
+    <path d="M0-10v20" stroke="#fff2aa" opacity=".54"/><path d="M-7-11H7M-7 11H7" stroke="#4b1c23" stroke-width="3"/>
+    <path d="M-5-10H5M-6 10H6" stroke="#d79a4b" stroke-width="1.5"/>`);
+  const home=(x,y,s,full,n)=>g(x,y,s,`
+    <path d="M-44-32H44V0H-44Z" fill="${ink}"/>
+    <path d="M-41-25H41V-4H-41Z" fill="${full?hot:stone}" opacity="${full?.8:.72}"/>
+    ${list(9,j=>`<rect x="${-42+10*j}" y="-27" width="3" height="24" fill="${ink}"/>`)}
+    <path d="M-44-11h88m-88-9h88" stroke="${ink}" stroke-width="1.7"/>
+    <path d="M-45-3H45M-40-5v-28m40 0v28m39-28v28" fill="none" stroke="#a86846" stroke-width="2.2"/>
+    <path d="M-64-42Q-41-32-20-54H20Q38-34 64-42L45-28Q0-22-45-28Z" fill="${roof}" stroke="${ink}" stroke-width="2"/>
+    ${list(15,j=>`<path d="M${(j-7)*3} -51l${(j-7)*3} ${23-Math.abs(j)*.087}" stroke="${ink}" stroke-width="1.2"/>`)}
+    <path d="M-63-42Q-41-33-20-54H20Q38-34 63-42M-66-46Q-54-22 0-27Q54-22 66-46" fill="none" stroke="${haze}" stroke-width="1.4" opacity=".74"/>
+    <path d="M-57-34Q-37-24 0-25Q37-24 57-34" stroke="${ink}" stroke-width="4" fill="none"/>
+    <path d="M-22-54H22M-24-58l3 4m45-4-3 4" stroke="${ink}" stroke-width="3"/>
+    ${n&&lit?bead(-36,-19,.45)+bead(36,-19,.45):''}`);
+  const water=154;
+  const ridge=list(4,k=>{
+    let d='M-20 160';
+    for(let x=-20;x<=760;x+=6){
+      const y=59+21*k+19*Math.sin(x*.014+.8*k)+8*Math.sin(x*.041+k)+r(8)+13*Math.cos(x*.023);
+      d+='L'+x+' '+y.toFixed(1);
+    }
+    return `<path d="${d}V160Z" fill="${k<2?stone:ink}" opacity="${.24+k*.1}"/>`;
+  });
+  const birds=list(4,j=>g(mx-(i===2?1:-1)*(55+j*17),my-j*4+r(7),.5+r(.45),
+    `<path d="M-12-4Q-4-5 0 2Q3-4 11-4" stroke="${ink}" fill="none" stroke-width="1.8"/>`));
+  const bridge=g(i===1?309:348,154,i===1?1:.57,`
+    <path d="M-177 0L-116-31Q0-108 116-31L176 0H75C75-74-75-74-75 0Z" fill="${stone}" stroke="${ink}" stroke-width="3"/>
+    <path d="M-82 0C-81-83 81-83 82 0M-74 0C-74-73 74-73 74 0" stroke="#a7c3ad" fill="none" stroke-width="1.5"/>
+    ${list(17,j=>{const x=(j-8)*18,y=-68+x*x*.00265;return `<path d="M${x} ${y}v-16" stroke="${ink}" stroke-width="4"/><circle cx="${x}" cy="${y-16}" r="2.8" fill="#b38964"/>`})}
+    <path d="M-154-19Q0-149 154-19M-152-8Q0-133 152-8" stroke="${ink}" stroke-width="3.5" fill="none"/>
+    <path d="M-154-22Q0-152 154-22" stroke="${haze}" fill="none" stroke-width="1.3"/>
+    ${[-108,-54,0,54,108].map(d=>g(d,-82+d*d*.00265,1,`<path d="M0 4v-18" stroke="${ink}" stroke-width="2"/>${bead(0,-19,.42)}`)).join('')}`);
+  const row=list(13,j=>{
+    const x=20+j*55;
+    if((i===1?x>=164&&x<=452:x>=283&&x<=416)||Math.abs(x-mx)<90)return '';
+    return home(x,water-2,.47+r(.48),r(.99)>.5,false);
+  });
+  const tower=(x,y,u)=>g(x,y,u,home(0,0,1.4,lit,true)+home(0,-51,1.14,lit,true)+home(0,-91,.88,true,false)+
+   `<path d="M-17-139Q0-151 0-168Q0-151 17-139Z" fill="${ink}"/><circle cy="-165" r="3" fill="${lamp}"/>`);
+  const place=i===0?
+    tower(136,154,.86)+home(35,154,1.25,lit,true)+home(225,154,1.07,lit,true)+home(633,154,1.46,lit,true):
+    i===1?tower(578,154,.72)+home(32,154,1.47,true,true)+home(665,154,1.21,lit,true):
+    tower(475,154,.93)+home(574,154,.94,lit,true)+home(673,154,1.06,true,true)+home(31,154,1.21,lit,true);
+  const boat=g([488,397,269][i],180,.79,`
+    <path d="M-61-12Q-21-4 66-15L45 0H-42Z" fill="${ink}"/>
+    <path d="M-37-9Q-28-50 12-39Q36-34 34-10" stroke="${ink}" fill="${stone}" stroke-width="3"/>
+    <path d="M-26-10Q-15-56 9-12L-19-10" fill="#181b2a" stroke="#876250" stroke-width="3"/>
+    <path d="M25-10Q25-38 10-39M13-10Q12-38 0-40" stroke="${ink}" fill="none" stroke-width="2"/>
+    <path d="M-49-12v-36h15M-35-48v12" fill="none" stroke="${ink}" stroke-width="2"/>
+    ${bead(-35,-35,.71)}
+    <path d="M-65-13Q8-2 66-16" fill="none" stroke="${lamp}" opacity=".7" stroke-width="2"/>`);
+  const sprays=list(i===2?29:18,j=>{
+    const x=(j%2)?r(158):680-r(175),y=6+r(35)-Math.min(x,680-x)*.11;
+    const a=i===2?['#bb95e4','#755197','#d7b6e2']:['#c26043','#d08a63','#f5bf93'];
+    let t=`<path d="M${x} -6q-3 21 -6 ${y+7}" fill="none" stroke="${ink}" stroke-width="1.5"/>`;
+    t+=list(i===2?21:8,k=>{
+      const X=x-6+(r(17)-9)*(.9-k/33),Y=y+(i===2?k*1.84:r(16));
+      return `<ellipse cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" rx="${i===2?2.9-k*.069:2.2}" ry="2.3" fill="${a[(k+j)%3]}" opacity="${.32+r(.52)}"/>`;
+    });
+    return t;
+  });
+  const hang=(x,y,s)=>`<path d="M${x} 0V${y}" stroke="${ink}" stroke-width="1.8"/>${bead(x,y,s)}`;
+  return `<svg class="leaf-art" viewBox="0 0 680 221" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="leaf-sky" x2="0" y2="1"><stop stop-color="${high}"/><stop offset=".62" stop-color="${low}"/><stop offset="1" stop-color="${haze}"/></linearGradient>
+      <linearGradient id="leaf-river" x2="0" y2="1"><stop stop-color="${low}"/><stop offset="1" stop-color="${high}"/></linearGradient>
+      <linearGradient id="leaf-silk"><stop stop-color="${lit?'#c83b24':ink}"/><stop offset=".5" stop-color="${glint}"/><stop offset="1" stop-color="${lit?'#c44b26':stone}"/></linearGradient>
+      <radialGradient id="leaf-flare"><stop stop-color="${lamp}"/><stop offset="1" stop-color="${lamp}" stop-opacity="0"/></radialGradient>
+      <radialGradient id="leaf-glow"><stop stop-color="${haze}"/><stop offset="1" stop-color="${haze}" stop-opacity="0"/></radialGradient>
+    </defs>
+    <g id="leaf-ink">
+      <rect width="680" height="154" fill="url(#leaf-sky)"/>
+      ${list(64,j=>`<circle cx="${r(680).toFixed(1)}" cy="${r(102).toFixed(1)}" r="${(.3+r(.8)).toFixed(1)}" fill="#fff8de" opacity=".56"/>`)}
+      <circle cx="${mx}" cy="${my}" r="${mr*3}" fill="url(#leaf-glow)" opacity=".55"/>
+      <circle cx="${mx}" cy="${my}" r="${mr}" fill="${haze}" stroke="#fff1d2" stroke-width="1.5"/>
+      <circle cx="${mx}" cy="${my}" r="${mr+5}" fill="none" stroke="${haze}" stroke-opacity=".4"/>
+      ${list(10,j=>`<path d="M${r(620)} ${32+r(84)}h${38+r(162)}" stroke="#ffe8d5" opacity=".17" stroke-width="${r(4)}"/>`)}
+      ${ridge}${birds}${row}${bridge}${place}
+      ${festival?list(13,j=>{const x=43+j*49.5,y=j>=3&&j<=8?70+Math.pow(x-309,2)*.00276:135-Math.abs(j-7)*.9;
+        return '<g class="votive" style="--wait:'+(420+j*93)+'ms">'+halo(x,y,52,.93)+bead(x,y,.55)+'</g>';
+      }):''}
+      <path d="M0 153H680" stroke="${ink}" stroke-width="3"/>
+    </g>
+    <rect y="154" width="680" height="70" fill="url(#leaf-river)"/>
+    <use href="#leaf-ink" transform="translate(0 254.1) scale(1 -.65)" opacity=".38"/>
+    ${list(250,j=>{const x=r(680),y=154+r(66),w=1+r(28);return `<path d="M${x.toFixed(1)} ${y.toFixed(1)}h${w.toFixed(1)}" stroke="${Math.abs(x-mx)<r(86)?haze:(j%2?stone:ink)}" stroke-width="${(.44+r(1.5)).toFixed(1)}" stroke-opacity=".53"/>`})}
+    ${festival?'<g class="sailing">'+boat+'<path d="M434 181q28 2 69-2m-134 5h54m-18 4h72m-122 2q30 3 58 0" fill="none" stroke="#ffe5b3" stroke-opacity=".6" stroke-width="1.4"/></g>':boat}
+    <path fill="${ink}" d="M0 0h198l-33 8-32-3L62 29 0 42zM680 0H526l54 11 34-2 66 27Z"/>
+    ${sprays}${i!==2?hang(69,85,1.66)+hang(117,48,.77):hang(604,89,1.06)}
+    <path d="M0 213q92 13 171 0m312 6q126-18 197-8" fill="none" stroke="${lamp}" stroke-opacity=".2"/>
+  </svg>`;
+}
+window.ink={drawBase,paint,spark,stride,clearEffects,gateEcho,homecoming,etching,retrace,comparePaths,carry,clearCarry};
 
 // 河岸绘卷。背景使用独立画布，缩放到视口，水上倒影从同一张静景采样。
 const view=$('#village');
-let riverKey='';
-function paintRiver(){
- const W=view.clientWidth,H=view.clientHeight;
- if(!W||!H)return;
+function riverSheet(W,H,scale,chapter){
  const small=W<=820,thin=W<=580;
- const chapter=document.querySelector('[data-level][aria-pressed=true]')?.dataset.level||'0';
- const scale=Math.min(window.devicePixelRatio||1,1.65,2350/W,1850/H);
- const k=[W,H,scale,chapter].join(':');if(k===riverKey)return;riverKey=k;
  const pen=paper(W,H,scale,110346+Number(chapter));
  const {canvas,c,r,rect:b,fade,shape,poly,line:l,ellipse:e,shine,local,grain}=pen;
  c.lineCap='round';
  const water=Math.round(H*(small?.7:.723));
  const compact=W<=1080&&W/H>1.12;
  const moonX=compact?W*.57:(small?W*.78:W*.9),moonY=compact?H*.34:(small?H*.18:H*.204);
- const R=Math.min(87,small?W*.088:W*.042,H*.078);
+ const R=Math.min(87,small?W*.088:W*.042,H*.078)*(chapter==='2'?1.14:1);
  const sky=[
    ['#061627','#10364a','#296073','#659898','#e7b87b'],
-   ['#111831','#1b314c','#2b5375','#6f93ab','#c7ab98'],
-   ['#13112d','#242248','#414673','#806997','#ffa981']
+   ['#051829','#092d44','#165772','#389a9c','#99cda9'],
+   ['#120e27','#302045','#554579','#a47899','#ffc189']
  ][Number(chapter)]||[];
  b(0,0,W,water,fade(0,0,0,water,...sky));
- shine(moonX,moonY,R*4.9,'#a3e5dc8c',1,true);
- shine(moonX,moonY,R*2.35,'#ffde948c',1,true);
+ const moonLight=[['#a3e5dc8c','#ffde948c','#fffde8','#fff3bf','#fcd697'],['#53d9df9c','#c9ffeba3','#f6fffe','#c3fcf4','#79d4e2'],['#c8acf875','#d7d7ffbc','#fffcff','#f1eeff','#bec3ff']][Number(chapter)];
+ shine(moonX,moonY,R*4.9,moonLight[0],1,true);
+ shine(moonX,moonY,R*2.35,moonLight[1],1,true);
+ if(chapter==='2')for(const m of [1.21,1.28])e(moonX,moonY,R*m,R*m,null,0,'#eadeff40',1.2);
  for(let i=0;i<W*H/4100;i++){
    const x=r(W),y=r(H*.49),z=r(1.25);
    e(x,y,z,z,'#faedd080');if(z>1)shine(x,y,4,'#acf8ed73',1,true);
  }
  // 绢上月轮与薄云
- e(moonX,moonY,R,R,fade(moonX,moonY-R,moonX,moonY+R,'#fffde8','#fff3bf','#fcd697'));
+ e(moonX,moonY,R,R,fade(moonX,moonY-R,moonX,moonY+R,...moonLight.slice(2)));
  c.save();c.beginPath();c.arc(moonX,moonY,R,0,7);c.clip();
  for(let i=0;i<90;i++){
    const an=r(6.28),d=Math.sqrt(r())*R;
@@ -560,7 +970,9 @@ function paintRiver(){
      const y=mountain(x)+walk;
      heightAt.push([x,y]);pts.push(x,y);
    }
-   const tint=fade(0,(base-rise)*H,0,(base+.14)*H,a,z);
+   const violet=[['#695990','#b19db7'],['#514778','#a0839e'],['#383157','#665479'],['#232446','#45345f']][index];
+   const tide=[['#3f8b9b','#77b8b9'],['#24627a','#539192'],['#153e5e','#336078'],['#132f48','#24526d']][index];
+   const tint=fade(0,(base-rise)*H,0,(base+.14)*H,...(chapter==='2'?violet:chapter==='1'?tide:[a,z]));
    poly([...pts,W+10,water+1,0,water+1],tint);
    for(const [x,y] of heightAt){
      const dy=mountain(x+6)-mountain(x);
@@ -570,7 +982,7 @@ function paintRiver(){
      }
      if(r()<.4&&index>=1){
        const h=r(6)+2+index;
-       poly([x-3,y+4,x,y-h,x+4,y+6],a);
+       poly([x-3,y+4,x,y-h,x+4,y+6],chapter==='2'?violet[0]:chapter==='1'?tide[0]:a);
      }
    }
    for(let i=0;i<17;i++){
@@ -624,24 +1036,57 @@ function paintRiver(){
    const t=y-(side===1?193:177)*S;l(x,t,x,t-24*S,'#234253',2);
    for(let i=1;i<4;i++)e(x,t-i*5*S,(6-i)*S,1.5*S,'#1b4051');
  }
+ const hasBridge=chapter==='1';
  for(let j=0;j<2;j++){
    let x=-20;
    while(x<W+130){
      const w=(69+r(88))*S,h=(20+r(29)+j*11)*S;
-     wing(x,water-(1-j)*42*S,w,h,(24+r(24))*S,!!j,j!==0||r()>.42);
+     if(!hasBridge||x>(small?W*.6:W*.17))wing(x,water-(1-j)*42*S,w,h,(24+r(24))*S,!!j,j!==0||r()>.42);
      x+=w*(.65+r(.24));
    }
+ }
+ // 回潮桥的月洞桥孔与桥栏。反射取自同一段桥身，和水位对齐。
+ if(chapter==='1'){
+   const center=small?W*.34:W*.095,span=small?Math.min(W*.62,320):Math.min(W*.195,H*.43,395);
+   local(center,water+1,()=>{
+     const kg=fade(0,-90,0,3,'#61929a','#30576a','#122b43');
+     const outline='M-156-4Q-134-16-88-53Q0-119 88-53Q139-14 156-4V1H63C63-79-63-79-63 1H-156Z';
+     shape(outline,kg,'#0e2432',3);
+     shape('M-64 1C-64-80 64-80 64 1',null,'#93c8bb',3.4);
+     shape('M-71 1C-71-89 71-89 71 1',null,'#afdbcc83',1.5);
+     for(let i=0;i<19;i++){
+       const a=Math.PI*(i/18);
+       l(65*Math.cos(a),-60*Math.sin(a),71*Math.cos(a),-66*Math.sin(a),'#091d30cc',1.6);
+     }
+     const ridge=y=>'M-159 '+(-5+y)+'Q-136 '+(-18+y)+' -88 '+(-54+y)+'Q0 '+(-120+y)+' 88 '+(-54+y)+'Q131 '+(-20+y)+' 159 '+(-5+y);
+     for(const [y,col,thick] of [[0,'#112535',7],[-3,'#b2d6b8',2],[-18,'#172e40',5],[-20,'#8cbfb7',1.9]])shape(ridge(y),null,col,thick);
+     for(let i=-7;i<=7;i++){
+       const x=i*20,h=Math.abs(x),y=h<88?-87+.00426*h*h:-54+(h-88)*.72;
+       l(x,y,x,y-21,'#0d2839',5);l(x-1,y,x-1,y-21,'#80a5a1',1.5);
+       e(x,y-23,3.5,4,'#82a79c',0,'#102637',1.4);
+       if(i%4===0){
+         b(x-4,y-38,8,12,'#ffe493');b(x-6,y-39,12,2,'#0f2234');
+         shine(x,y-33,29,'#ffbc5dcc',1,true);
+       }
+     }
+   },span/310);
  }
  // 水纹分带反射天光、檐口和暖窗，同一画面只取样一次。
  b(0,water,W,H-water,fade(0,water,0,H,'#224453','#113043','#0b2135','#07182b'));
  const depth=H-water;
- const fy=canvas.height/H,fx=canvas.width/W;
+ // 先截取倒影所需的窄带，避免每行波纹读写同一张画布。
+ const fy=canvas.height/H;
+ const reflection=document.createElement('canvas');
+ const top=Math.max(0,Math.floor((water-6-depth*.87)*fy));
+ reflection.width=canvas.width;
+ reflection.height=Math.max(1,Math.ceil(water*fy)-top);
+ reflection.getContext('2d').drawImage(canvas,0,-top);
  c.save();c.beginPath();c.rect(0,water,W,H-water);c.clip();
  for(let j=0;j<depth;j+=1){
    const n=j/depth,dx=(r(1)-.5)*(6+35*n)+Math.sin(j*.55)*(1+n);
    const sy=Math.max(0,water-4-j*.87);
    c.globalAlpha=(1-n)*.52+.02;
-   c.drawImage(canvas,0,sy*fy,canvas.width,fy,dx,water+j,W,1.08);
+   c.drawImage(reflection,0,sy*fy-top,canvas.width,fy,dx,water+j,W,1.08);
  }
  c.globalAlpha=1;
  for(let i=0;i<W*depth/240;i++){
@@ -652,6 +1097,35 @@ function paintRiver(){
  }
  c.restore();
  l(0,water-2,W,water-2,'#0b1b2b',4);
+ // 水线上的小范围反光。最远的细线比近处的涟漪更窄，背景只绘制一次。
+ if(chapter==='1'||chapter==='2'){
+   const ref=dice(6621+Number(chapter));
+   const isTide=chapter==='1';
+   const centre=isTide?(small?W*.34:W*.095):moonX;
+   const dia=isTide?Math.min(W*.23,H*.37):R*1.9;
+   shine(centre,water+depth*.3,dia,isTide?'#2286b151':'#b491ff40',.72,true);
+   for(let i=0;i<330;i++){
+     const v=ref(1),offset=(ref(1)+ref(1)-1)*dia*(.25+v*.62);
+     const X=centre+offset,Y=water+depth*v;
+     const col=isTide?'#a1ffed60':'#ffe2ff77';
+     l(X,Y,X+2+ref(18)*(.2+v),Y-.1,col,.25+ref(1.05));
+   }
+ }
+ if(chapter==='2'&&!small){
+   const bulbs=dice(209);
+   for(const x of [W*.029,W*.066,W*.938,W*.978]){
+     const end=H*(.064+bulbs(.067));
+     l(x,0,x,end,'#432959',1.5);
+     local(x,end,()=>{
+       shine(0,0,63,'#c994ec94',1.26,true);
+       shape('M-11-15L0-24L11-15L15 6L0 20L-15 6Z',fade(-15,0,15,0,'#6b3881','#df96f3','#fff4d9','#d08cf0','#672977'),'#5a3557',2);
+       l(0,-19,0,17,'#fff6bb',1);b(-11,-17,22,3,'#603855');
+       l(-8,12,8,12,'#ffca8c',2);
+       for(const i of [-1,0,1])l(i*2,18,i*3,30+(1-Math.abs(i))*7,'#bc6d9d',2.1);
+       e(0,19,4,3,'#ffe895');
+     },S*(.65+bulbs(.4)));
+   }
+ }
  // 乌篷船，船舱中留一盏灯。小屏把船移至按键之外。
  const skiff=(x,y,scale)=>{
    local(x,y,()=>{
@@ -714,7 +1188,7 @@ function paintRiver(){
      e(0,0,7,18,'#fff19b8c');shine(0,0,47,'#ff9c30a6',1,true);
    },q);
  }
- if(!small){
+ if(!small&&chapter==='0'){
    lantern(W*.024,Math.min(H*.117,101),S*1.04);lantern(W*.055,H*.059,S*.67);lantern(W*.978,H*.112,S*.84);
  }
  for(let i=0;i<W*H/9200;i++){
@@ -723,23 +1197,71 @@ function paintRiver(){
    else{e(x,y,size*.71,size*.71,'#f9d37cbd');shine(x,y,size*4,'#f8bd6e40',1,true)}
  }
  grain(7);
- view.width=canvas.width;view.height=canvas.height;
- view.getContext('2d').drawImage(canvas,0,0);
+ return canvas;
 }
-if(view instanceof HTMLCanvasElement){
-  let queued=0;
-  const invalidate=()=>{
-    if(queued||document.hidden)return;
-    queued=requestAnimationFrame(()=>{queued=0;paintRiver()});
-  };
-  let delayed=0;
-  window.addEventListener('resize',()=>{
-    clearTimeout(delayed);
-    delayed=setTimeout(invalidate,115);
-  },{passive:true});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)invalidate()});
-  // 关卡配色只跟随选巷变化。
-  new MutationObserver(invalidate).observe($('#levels'),{childList:true});
-  invalidate();
+
+// 每次只保存当前视口的三张河岸。尺寸改变时清理旧画布，不给每一帧分配大图。
+const rivers=new Map(),levels=window.RAIN_ALLEYS;
+let riverSize='',activeRiver=-1,env=null,waiting=0,settle=0;
+function bank(i){
+  if(!rivers.has(i)){
+    const c=riverSheet(env.w,env.h,env.ratio,String(i));
+    c.dataset.bank=String(i);
+    rivers.set(i,c);prime(c);
+  }
+  return rivers.get(i);
 }
+function repaintRiver(){
+  if(!view||document.hidden)return;
+  const i=Number(document.body.dataset.scene||0);
+  const w=view.clientWidth,h=view.clientHeight;
+  if(!w||!h)return;
+  const ratio=Math.min(window.devicePixelRatio||1,1.65,2350/w,1850/h,Math.sqrt(2150000/(w*h)));
+  const key=[w,h,ratio].join(':');
+  if(riverSize!==key){
+    riverSize=key;env={w,h,ratio};rivers.clear();
+    view.replaceChildren();activeRiver=-1;
+  }
+  if(i!==activeRiver){
+    const sheet=bank(i);
+    if(!sheet.isConnected)view.append(sheet);
+    for(const layer of view.children)layer.classList.toggle('lit',layer===sheet);
+    activeRiver=i;
+  }
+  arrangeWarm();
+}
+// 一次空闲只备一幅图。忙时按需现画，切关和移动从不等待预备队列。
+let quietAfter=0;
+function giveWay(){
+  quietAfter=performance.now()+250;
+}
+window.addEventListener('pointerdown',giveWay,{capture:true,passive:true});
+window.addEventListener('keydown',giveWay,{capture:true,passive:true});
+function arrangeWarm(){
+  if(waiting||document.hidden||!env||atlasCache.size>=levels.length&&rivers.size>=levels.length)return;
+  if(quietAfter>performance.now()){
+    waiting=setTimeout(()=>{waiting=0;arrangeWarm()},Math.ceil(quietAfter-performance.now()));
+    return;
+  }
+  const queue=window.requestIdleCallback||((run)=>setTimeout(run,65));
+  waiting=queue(()=>{
+    waiting=0;
+    if(document.hidden||!env)return;
+    // 依次准备一巷的街面、河岸。用户正在按键时让出这一轮空闲时间。
+    if(performance.now()>=quietAfter){
+      const next=levels.findIndex((l,i)=>!atlasCache.has(i+'|'+l.rows.join('|'))||!rivers.has(i));
+      if(next>=0){
+        const rows=levels[next].rows;
+        if(!atlasCache.has(next+'|'+rows.join('|')))ground(rows,next);
+        else bank(next);
+      }
+    }
+    arrangeWarm();
+  });
+}
+window.addEventListener('resize',()=>{
+  clearTimeout(settle);settle=setTimeout(repaintRiver,110);
+},{passive:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)repaintRiver()});
+
 })();
