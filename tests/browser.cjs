@@ -124,6 +124,75 @@ async function freeOrderAndTies(b){
   say('PASS 同耗油 37 的 31 步、37 步两路按两种次序完成，刷新均保留 31 步');
 }
 
+// 仅在浏览器会话中替换巷名和线索，输入文件及地图保持原样。
+async function replacementText(b,route){
+  const p=await page(b,320,568,true);
+  try{
+    const names=['西市长明灯巷','望江亭旧渡口','月下青石小径'];
+    const clue='先读路牌「<东门> & 石阶」，再找铜钥。'.repeat(4);
+    const data=levels.map((l,i)=>({...l,name:names[i],clue:i===0?clue:l.clue}));
+    await p.route('**/input/alleys.js',r=>r.fulfill({
+      status:200,contentType:'application/javascript; charset=utf-8',
+      body:'window.RAIN_ALLEYS = '+JSON.stringify(data)+';'
+    }));
+    await p.reload();
+    await p.evaluate(()=>document.fonts.ready);
+    const resize=async(width,height)=>{
+      await p.setViewportSize({width,height});
+      await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+    };
+    const sizes=[[320,568],[390,844],[480,320],[568,320],[1440,900]];
+    const labels=async selector=>{
+      const ns=p.locator(selector);
+      eq(await ns.allTextContents(),names,selector+' 显示替换巷名');
+      eq(await ns.evaluateAll(nodes=>nodes.every(n=>{
+        const r=n.getBoundingClientRect(),parent=n.parentElement.getBoundingClientRect();
+        const line=parseFloat(getComputedStyle(n).lineHeight);
+        // 字体墨迹可能超出行框数像素。截断一整行或越出按钮均不合格。
+        return r.width>0&&r.height>0&&n.scrollWidth<=n.clientWidth+1&&n.scrollHeight-n.clientHeight<line*.4&&
+          r.left>=parent.left-1&&r.right<=parent.right+1&&r.top>=parent.top-1&&r.bottom<=parent.bottom+1;
+      })),true,selector+' 六字巷名完整且不超界');
+    };
+    for(const [w,h] of sizes){
+      await resize(w,h);
+      await labels('#levels button .alley-name');
+      eq(await p.evaluate(()=>{
+        const visible=document.querySelectorAll('#levels button .alley-name');
+        const mirror=document.querySelectorAll('#levels .imprint .alley-name');
+        return [...visible].every((e,i)=>{
+          const a=e.getBoundingClientRect(),z=mirror[i].getBoundingClientRect();
+          return ['left','top','width','height'].every(k=>Math.abs(a[k]-z[k])<1);
+        });
+      }),true,'金签与底签套合 '+w);
+      eq(await p.locator('#hint-text').evaluate(n=>n.clientHeight<=2*parseFloat(getComputedStyle(n).lineHeight)+1),true,'长线索摘要最多两行');
+      await p.locator('#hint-more').tap();
+      eq(await p.locator('.full-clue strong').textContent(),'第一巷 · '+names[0]);
+      eq(await p.locator('.full-clue p').textContent(),clue,'按纯文本显示完整线索');
+      await p.keyboard.press('ArrowRight');await p.keyboard.press('Escape');
+      await state(p,37,0);
+      await via(p,'#journal');await labels('.leaf-tabs .leaf-name');
+      await p.keyboard.press('Escape');
+      eq(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'无横向溢出 '+w);
+    }
+    await resize(320,568);
+    await walk(p,'DDRR');await chapter(p,1);
+    eq(await text(p,'#resume'),'续走第一巷');
+    eq(await p.locator('#resume').getAttribute('aria-label'),'恢复'+names[0]+'第 4 步，余油 27');
+    await p.locator('#resume').tap();
+    await state(p,27,4,true);await p.keyboard.press('r');
+    await enter(p,route);
+    for(const [w,h] of sizes){
+      await resize(w,h);
+      await labels('.result-map .progress-name');
+      eq(await p.locator('.result-name').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true,'结算巷名完整 '+w);
+      eq(await p.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.scrollHeight<=d.clientHeight+1),true,'结算无需滚动 '+w);
+    }
+    await via(p,'#dialog [data-action="journal"]');
+    await labels('.leaf-tabs .leaf-name');
+    say('PASS 六字巷名及长线索替换，五种视口检查巷签、灯册、结算、全文与暂停，误切后正确续走');
+  }finally{await p.context().close()}
+}
+
 async function run(){
   const b=await chromium.launch({channel:'msedge',headless:true,chromiumSandbox:true,args:['--disable-background-networking','--disable-component-update','--no-first-run']});
   say('UTC '+new Date().toISOString());
@@ -337,6 +406,7 @@ async function run(){
     await shoot(p,'changed-input');
     say('PASS 隔离替换本地输入并刷新，第一巷预算 31、三格水变干；旧路线耗尽，改走 31 步余 0 胜；只废止已改地图的旧纪录');
     await freeOrderAndTies(b);
+    await replacementText(b,best[0].path);
     eq(errors,[],'页面异常');
     eq(remote,[],'非本地请求');
     say('PASS '+tests+' assertions · 页面异常 0 · 非 file 页面请求 0');

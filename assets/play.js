@@ -135,7 +135,10 @@ const insignia=[
   '<path d="M12 2A9.6 9.6 0 1 0 22 14 9.5 9.5 0 0 1 12 2Z"/><path d="m18 2 1.2 3.6L23 7l-3.8 1L18 12l-1.2-4L13 7l3.8-1.4Z" fill="currentColor" stroke="none"/>'
 ];
 const sigil=i=>'<svg class="mark" viewBox="0 0 24 24" aria-hidden="true">'+insignia[i]+'</svg>';
-const nameplate=(l,i,mirror)=>'<span class="slip" aria-hidden="true"><span class="roundel'+(mirror?'':' medal')+'">'+sigil(i)+'</span><span class="alley-name">'+escape(l.name)+'</span></span>';
+// 巷名来自可替换的输入。底签和滑动金签使用同一排版，完整名称始终留在文本中。
+const longName=l=>[...l.name].length>3;
+const named=l=>longName(l)?' data-long-name':'';
+const nameplate=(l,i,mirror)=>'<span class="slip"'+named(l)+' aria-hidden="true"><span class="roundel'+(mirror?'':' medal')+'">'+sigil(i)+'</span><span class="alley-name">'+escape(l.name)+'</span></span>';
 rail.innerHTML=stages.map((l,i)=>'<button data-action="chapter" data-level="'+i+'">'+nameplate(l,i,false)+'</button>').join('')+
   '<span class="plate-slot" aria-hidden="true"><span class="plate"><span class="imprint">'+stages.map((l,i)=>nameplate(l,i,true)).join('')+'</span><i></i></span></span>';
 const tabs=Array.from(rail.querySelectorAll('button')),plate=$('.plate'),imprint=$('.imprint');
@@ -207,7 +210,7 @@ function paintNav(){
     btn.setAttribute('aria-pressed',String(active));
     const hint=(active?'当前小巷，再按一次定位小使':'切换后从起点开始');
     btn.setAttribute('aria-label',stages[i].name+'，'+(done?'已通关':'未通关')+'，'+hint);
-    btn.title=hint;
+    btn.title=longName(stages[i])?stages[i].name+' · '+hint:hint;
     if(btn.hasAttribute('data-collected')!==done){
       for(const n of [btn,imprint.children[i]]){
         n.toggleAttribute('data-collected',done);
@@ -301,6 +304,14 @@ function chapterCue(){
 function feedback(message,kind=''){
   $('#hint-text').textContent=message;
   $('#message').className=kind;
+  $('#hint-more').hidden=message!==level.clue||!showFullClue();
+}
+// 用现有玩法页承载全文，避免长线索或续走按钮把方向键推到首屏之外。
+function showFullClue(){
+  return longName(level)||[...level.clue].length>17;
+}
+function shortLabel(){
+  return longName(level)?'第'+numbers[chapter]+'巷':level.name;
 }
 function render(message,tone=''){
   // 快速撤销、重试和切巷不能留下上一个位置的补间。
@@ -367,7 +378,7 @@ function visit(index){
   if(index===chapter){pinpoint(true);return}
   if(!s.ended&&history.length){
     pocket={chapter,s,history};
-    resume.textContent='续走'+level.name;
+    resume.textContent='续走'+shortLabel();
     resume.setAttribute('aria-label','恢复'+level.name+'第 '+history.length+' 步，余油 '+s.oil);
     resume.hidden=false;
   }
@@ -394,10 +405,11 @@ function start(index,saved=null,visiting=false){
   if(saved){history=saved.history;s=saved.s}
   $('#number').textContent='第'+numbers[chapter]+'巷';
   $('#title').textContent=level.name;
+  $('#title').toggleAttribute('data-long-name',longName(level));
   $('#surface').style.aspectRatio=rows[0].length+' / '+rows.length;
   window.ink.drawBase(rows,chapter);
   paintNav();
-  render(saved?'已续走'+level.name+'，回到第 '+history.length+' 步。':level.clue,saved?'good':'');
+  render(saved?'已续走'+shortLabel()+'，回到第 '+history.length+' 步。':level.clue,saved?'good':'');
   if(changing)chapterCue();
 }
 // 单步撤销和从回看重走共用同一个还原动作，只保留目标步以前的栈。
@@ -662,13 +674,13 @@ function finish(won){
   const note=won?comparison(best):lossNote();
   const medal=!won?'':!best?'初次通关':improved?'本巷新纪录':'保留原纪录';
   const progress=won?'<ol class="result-map" aria-label="三巷通关进度">'+stages.map((l,i)=>
-    '<li class="'+(cleared[i]?'is-clear':'')+'"><span aria-hidden="true">'+
-    (cleared[i]?icon('done'):numbers[i])+'</span>'+escape(l.name)+
+    '<li class="'+(cleared[i]?'is-clear':'')+'"'+named(l)+'><span aria-hidden="true">'+
+    (cleared[i]?icon('done'):numbers[i])+'</span><span class="progress-name">'+escape(l.name)+'</span>'+
     '<span class="result-state">'+(cleared[i]?'已通关':'未通关')+'</span></li>').join('')+'</ol>':'';
   dialog.className=won?'success':'defeat';
   dialog.dataset.arrival=reduced.matches?'instant':won?'lit':'dim';
   const crest=complete?'<div class="badge festival" aria-hidden="true">'+window.ink.etching(1,true,true)+'</div>':'<div class="badge">'+art(won?'pavilion':'lamp')+'</div>';
-  dialog.innerHTML=crest+'<p class="result-level">第'+numbers[chapter]+'巷　'+escape(level.name)+(medal?'<span class="record-tag">'+medal+'</span>':'')+'</p>'+
+  dialog.innerHTML=crest+'<p class="result-level"'+named(level)+'><span class="result-name"><span>第'+numbers[chapter]+'巷　</span>'+escape(level.name)+'</span>'+(medal?'<span class="record-tag">'+medal+'</span>':'')+'</p>'+
     '<h2 id="dialog-title">'+title+'</h2><p class="result-note" id="dialog-description">'+note+'</p>'+progress+
     '<div class="result-stats"><div>步数<strong id="result-steps">'+history.length+'</strong></div><div>耗油<strong id="result-used">'+(level.oil-s.oil)+'</strong></div><div>剩余<strong id="result-left">'+s.oil+'</strong></div></div>'+
     (won?'<button class="primary" data-action="next">'+(last?'回到第一巷':'前往下一巷')+'</button>':'<button class="primary" data-action="undo">撤销一步</button>')+
@@ -701,7 +713,7 @@ function showJournal(){
     '<span class="stamp-count">'+(count===stages.length?'三巷灯明':'巷印')+'　'+count+' / '+stages.length+'</span>'+
     '<button data-action="fold" aria-label="合上灯册">'+icon('close')+'</button></div>'+
     '<div class="leaf-tabs" role="group" aria-label="翻看小巷">'+stages.map((l,i)=>
-      '<button data-action="leaf" data-page="'+i+'" aria-pressed="false">'+sigil(i)+escape(l.name)+
+      '<button data-action="leaf" data-page="'+i+'" aria-pressed="false"'+named(l)+'>'+sigil(i)+'<span class="leaf-name">'+escape(l.name)+'</span>'+
       (score(i)?'<span class="collected" aria-label="已收印">'+icon('done')+'</span>':'')+'</button>').join('')+
     '</div><div id="folio" aria-live="polite" aria-atomic="true"></div>'+
     '<button data-action="fold" class="primary">'+back+'</button>';
@@ -818,7 +830,8 @@ function showGuide(){
     '<span>'+kind+'门'+(s.phase===letter?'开':'闭')+'</span>';
   const gates='<div class="gate-legend"><small>'+($('#tide').hidden?'后两巷初始':'当前')+'</small>'+
     gate('A','青')+gate('B','紫')+'</div>';
-  dialog.innerHTML='<div class="guide-title"><h2 id="dialog-title">雨巷行路诀</h2><button data-action="close" aria-label="关闭玩法">'+icon('close')+'</button></div>'+
+  const clue=showFullClue()?'<div class="full-clue"><strong>第'+numbers[chapter]+'巷 · '+escape(level.name)+'</strong><p>'+escape(level.clue)+'</p></div>':'';
+  dialog.innerHTML='<div class="guide-title"><h2 id="dialog-title">雨巷行路诀</h2><button data-action="close" aria-label="关闭玩法">'+icon('close')+'</button></div>'+clue+
     '<p id="dialog-description" class="intro">带黄衣小使穿过雨巷。方向键、WASD、屏幕方向按钮、滑动或轻点相邻格都能走一步。再点当前巷名可找到小使，通关后可在灯册里收印。</p>'+
     item('light','收集灯火','每簇只收一次。屋顶是墙，路上的金点是足迹。')+
     item('brass-key','铜钥与铜门','取钥后所有铜门一起打开。过门后仍持有铜钥。')+
