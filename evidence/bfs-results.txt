@@ -1,0 +1,16 @@
+独立 BFS | U 上 R 右 D 下 L 左 | 路径中每个字母对应一次移动
+最短步数相同时取耗油较低者，最低油耗相同时取步数较少者。
+瓦灯里 | 预算 37 | 灯火 2
+最短 31 步 / 37 油 / 余 0 | DDRRDDLLDDDDUUUURRUURRRRUURRRRR
+最省 35 步 / 35 油 / 余 2 | RRRRDDLLDDLLDDDDUUUURRUURRRRUURRRRR
+回潮桥 | 预算 54 | 灯火 2
+最短 44 步 / 48 油 / 余 6 | DDDDRRRRUULLUUUULLUURRRRRRDDDDRRRRUULLUURRRR
+最省 44 步 / 48 油 / 余 6 | DDDDRRRRUULLUUUULLUURRRRRRDDDDRRRRUULLUURRRR
+分别禁行 H、A、B，三次均无解。
+月照阁 | 预算 74 | 灯火 3
+最短 64 步 / 70 油 / 余 4 | DDDDRRDDDDLLUURRUULLUUUURRDDRRUURRLLDDDDDDRRDDRRRRUUUURRDDUUUUUU
+最省 68 步 / 68 油 / 余 6 | DDDDRRDDDDLLUURRUULLUUUURRDDRRUURRLLDDRRDDRRDDRRDDLLRRUUUURRDDUUUUUU
+分别禁行 H、A、B，三次均无解。
+第一巷禁行铜门后最低耗油 47，超过 37。原地图预算降为 34 时低于理论最小耗油 35。
+第一巷前三格水洼改干路且预算改 31，最省 31 步耗 31，原省油路线 35 步超额。
+PASS 三图最短和最省、六次禁行、铜门绕路、低预算与变更输入

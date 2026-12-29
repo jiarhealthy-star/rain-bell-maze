@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 76" width="64" height="76" role="img" aria-labelledby="title">
+  <title id="title">玉穗潮铃</title>
+  <defs><linearGradient id="metal" x2="0" y2="1"><stop stop-color="#fff1be"/><stop offset="1" stop-color="#de8a47"/></linearGradient></defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="32" cy="11" r="6" fill="none" stroke="#f0bd72" stroke-width="3"/>
+    <path fill="url(#metal)" d="M11 45c11-12-1-28 21-30 22 2 10 18 21 30Z"/>
+    <path d="m28 27 4-5 4 5-4 5Z" fill="#815235"/>
+    <path d="M11 49h42" stroke="#f5cb81" stroke-width="4"/>
+    <circle cx="32" cy="54" r="4" fill="#efbd70"/>
+    <path d="M29 60h6l3 11-6-2-6 2Z" fill="#68d3c0"/>
+    <path stroke="#7cdec7" stroke-width="3" fill="none" d="M14 18Q7 27 11 34M50 18q7 9 3 16M8 13Q0 23 4 37m52-24q8 10 4 24"/>
+  </g>
+</svg>
